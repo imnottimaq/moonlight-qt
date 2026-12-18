@@ -71,6 +71,19 @@ Hosting for Moonlight's Debian and L4T package repositories is graciously provid
     * Qt 5: `qt5-qtsvg-devel qt5-qtquickcontrols2-devel`
 * Building the Vulkan renderer requires a `libplacebo-dev`/`libplacebo-devel` version of at least v7.349.0 and FFmpeg 6.1 or later.
 
+### Nix on Linux
+
+On x86_64 and AArch64, use Nix 2.27 or newer with `nix-command` and `flakes` enabled.
+From the repository root, initialize the submodules and build Moonlight:
+
+```sh
+git submodule update --init --recursive
+nix build
+```
+
+Run `./result/bin/moonlight` or use `nix run` to build and launch in one step.
+For development, `nix develop` opens a shell with the Qt 6 build dependencies.
+
 ### Steam Link Build Requirements
 * [Steam Link SDK](https://github.com/ValveSoftware/steamlink-sdk) cloned on your build system
 * STEAMLINK_SDK_PATH environment variable set to the Steam Link SDK path
