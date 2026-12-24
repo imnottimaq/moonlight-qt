@@ -294,6 +294,9 @@ struct VrrTimingParameters {
     // A worker-paced fixed refresh plan owns spacing on the refresh grid, not
     // on the previous CPU submission.
     bool fixedRefreshWorkerPaced() const { return fixedRefreshSlots == 1 || fixedRefreshSlots == 3; }
+    // Recorded in the existing policy field so replay can distinguish the
+    // source-deadline policy (2) from immediate submission (3).
+    bool presentImmediately() const { return playoutAdaptiveOnly == 3; }
     bool enforceScanoutSpacing() const { return playoutAdaptiveOnly < 2 && !fixedRefreshWorkerPaced(); }
 
     bool usesWorkerSourcePhase() const

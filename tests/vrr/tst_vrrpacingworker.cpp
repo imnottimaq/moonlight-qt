@@ -2302,6 +2302,40 @@ void testCancelledPresentationCountsAsDroppedOutput()
     }
 }
 
+void testImmediatePresentation()
+{
+    resetFakeClock();
+    FakeVrrFramePresenter backend;
+    PacerTelemetry telemetry;
+    TrackedFrameLifetime first, second, third, fourth, fifth;
+    auto config = enabledConfig();
+    config.displayRefreshHz = 60;
+    config.smoothFrameTiming = false;
+    config.presentImmediately = true;
+    VrrPacingWorker worker(&backend, config, &telemetry);
+    expect(worker.start(), "immediate worker starts");
+    FrozenTestClock clock;
+    worker.submit(frame(1, first));
+    expect(backend.waitForPresentCount(1), "first immediate frame presents");
+    worker.submit(frame(2, second));
+    expect(backend.waitForPresentCount(2), "second immediate frame presents");
+    clock.resume();
+    const auto calls = backend.presentCallTimesUs();
+    expect(calls.size() == 2 && calls[1] == calls[0],
+           "back-to-back decoder outputs must not wait for an RTP slot or scanout");
+    expect(telemetry.snapshot().vrrBufferUs == 0, "immediate frames have no playout reserve");
+    backend.blockPreparation();
+    worker.submit(frame(3, third));
+    expect(backend.waitForPrepareCount(3), "hold an active preparation");
+    worker.submit(frame(4, fourth));
+    worker.submit(frame(5, fifth));
+    backend.releasePreparation();
+    expect(backend.waitForPresentCount(4), "newest waiting frame presents");
+    expect(backend.presentedFrames() == std::vector<int>({1, 2, 3, 5}),
+           "replace only the stale pending frame");
+    expect(telemetry.snapshot().pacerDroppedFrames == 1, "count the replaced frame");
+}
+
 void testPresentCallSpacingSetsDisplayFloor()
 {
     resetFakeClock();
@@ -4816,6 +4850,7 @@ int main()
         return 1;
     }
 
+    testImmediatePresentation();
     if (qEnvironmentVariable("MOONLIGHT_VRR_TEST_FIXED_RESERVE_ONLY") == "1") {
         testFixedReserveReplacementRequiresReadySuccessor(); SDL_Quit(); return failures ? 1 : 0;
     }

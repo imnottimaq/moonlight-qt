@@ -353,6 +353,40 @@ void testAgainstUnifiedBuffer()
     }
 }
 
+void testFullRefreshRelease()
+{
+    Vrr13::RefreshSlots grid;
+    Vrr13::RefreshSlots::Config config;
+    config.periodUs = 16667;
+    config.fullRefresh = true;
+    grid.configure(config);
+    for (int i = 0; i < 10; ++i) grid.observeRefresh(1000000 + i * config.periodUs);
+    uint64_t workerFree = 0, maxLead = 0;
+    unsigned drops = 0, consecutive = 0, longest = 0;
+    for (uint64_t i = 1; i <= 36000; ++i) {
+        // 60.09 FPS delivery. Alternating timestamp offsets straddle
+        // the 1.5-refresh rounding threshold without changing mean rate.
+        const uint64_t arrival = 1200000 + i * 16642;
+        const uint64_t now = std::max(workerFree, arrival);
+        const auto plan = grid.plan(now + 600, arrival + (i % 2 ? 8500 : 0), now);
+        maxLead = std::max(maxLead, plan.standingUs);
+        if (plan.release != Vrr13::RefreshSlots::Release::None &&
+                arrival + 16642 <= now + plan.replacementWaitUs) {
+            grid.observeSubmission(false, 0, 0, now);
+            ++drops;
+            longest = std::max(longest, ++consecutive);
+            continue;
+        }
+        consecutive = 0;
+        const auto submit = std::max(now + 600, plan.holdUntilUs);
+        grid.observeSubmission(true, submit, now + 600, submit);
+        workerFree = submit + 200;
+    }
+    check(longest <= 1 && drops <= 56 && maxLead <= config.periodUs,
+          "60 Hz", "source jitter cannot accumulate slots or repeatedly release a replacement",
+          "%u drops, %u consecutive, %llu us lead", drops, longest, (unsigned long long)maxLead);
+}
+
 void testSourceDrift()
 {
     // A host slightly faster or slower than the display must slip a refresh
@@ -403,6 +437,7 @@ void testRefreshGrid()
 int main()
 {
     testRefreshGrid();
+    testFullRefreshRelease();
     testAgainstUnifiedBuffer();
     testSourceDrift();
     std::printf("Fixed-refresh contracts: %d checks, %d failed\n", g_Checks, g_Failures);

@@ -575,7 +575,8 @@ bool PlVkRenderer::tryInitializeDevice(VkPhysicalDevice device, VkPhysicalDevice
         isExtensionSupportedByPhysicalDevice(device, VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
     if (gamescopeTiming) optionalExtensions.push_back(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
 #ifdef VK_EXT_present_timing
-    const bool schedulingRequested = plVkRequestsScheduledPresentation(
+    const bool schedulingRequested = (decoderParams->enableVsync || decoderParams->smoothVrrFrameTiming) &&
+        plVkRequestsScheduledPresentation(
         decoderParams->enableVrr, decoderParams->ultraLowLatencyVrr, decoderParams->testOnly,
         qgetenv("MOONLIGHT_VRR_VULKAN_SCHEDULED") == "1") &&
         (isWaylandPresentation(videoDriver) || (gamescopeWsi && videoDriver &&

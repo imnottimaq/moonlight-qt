@@ -933,9 +933,12 @@ void VrrReplayConfigTest::adaptiveOnlyPolicyRoundTrip()
     QVERIFY2(applyVrrReplayControllerSnapshot(snapshot, parameters, error), qPrintable(error));
     QCOMPARE(parameters.playoutAdaptiveOnly, uint64_t(1));
     snapshot["playout_adaptive_only"] = 3;
+    QVERIFY2(applyVrrReplayControllerSnapshot(snapshot, parameters, error), qPrintable(error));
+    QVERIFY(parameters.presentImmediately());
+    snapshot["playout_adaptive_only"] = 4;
     QVERIFY(!applyVrrReplayControllerSnapshot(snapshot, parameters, error));
     QVERIFY(error.contains("playout_adaptive_only"));
-    QCOMPARE(parameters.playoutAdaptiveOnly, uint64_t(1));
+    QCOMPARE(parameters.playoutAdaptiveOnly, uint64_t(3));
 }
 
 void VrrReplayConfigTest::latencyFixPolicyRoundTrip()

@@ -3152,6 +3152,15 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
         // this decoder-owned window is read, accumulated, and reset.
         syncPacerTelemetry();
 
+        // The global shutdown log runs after the pacer releases its capture
+        // history. Sample the same live, ID-matched display stats as the HUD
+        // while deep GPU tracing is active, even with the overlay hidden.
+        if (gpuTrace && m_Pacer && captureTimingRequested()) {
+            const auto capture = m_Pacer->captureLatencyStats();
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Live timing: %s",
+                        PerformanceStats::formatCaptureLatency(capture, std::nullopt, true).c_str());
+        }
+
         // Update overlay stats if it's enabled
         if (Session::get()->getOverlayManager().isStatsEnabled()) {
             VIDEO_STATS lastTwoWndStats = {};

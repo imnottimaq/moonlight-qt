@@ -30,6 +30,10 @@ VrrPacingWorker* gapWorker = nullptr;
 
 VrrSessionConfig prepareProductionConfig(VrrSessionConfig config)
 {
+    if (config.presentImmediately) {
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Immediate presentation: one pending frame, no playout deadline");
+        return config;
+    }
     config = vrrProductionSessionConfig(config);
     for (const char* name : {"MOONLIGHT_VRR_EXPERIMENTAL_ADAPTIVE_BUFFER",
                              "MOONLIGHT_VRR_BOUNDED_CATCHUP",
@@ -371,7 +375,7 @@ int VrrPacingWorker::run()
     uint64_t previousPresentEntryUs = 0;
     Judder::RepairClock repairClock{};
     uint64_t lastRepairTargetUs = 0;
-    const bool supportsCadenceRepair = m_Presenter && m_Presenter->repairsAtDisplayCadence();
+    const bool supportsCadenceRepair = !m_Config.presentImmediately && m_Presenter && m_Presenter->repairsAtDisplayCadence();
     const bool cadenceRepair = supportsCadenceRepair &&
         (!m_NativeScheduledPresentation || m_Config.fixedRefresh || compositorPaced ||
          m_Config.streamRateHz >= m_Config.displayRefreshHz);
@@ -656,7 +660,7 @@ int VrrPacingWorker::run()
 
         telemetry.renderWaitEntryUs = LiGetMicroseconds();
         VrrTargetWaitResult renderWait;
-        if (compositorPaced) renderWait.finalNowUs = telemetry.renderWaitEntryUs;
+        if (compositorPaced || m_Config.presentImmediately) renderWait.finalNowUs = telemetry.renderWaitEntryUs;
         else renderWait = m_TargetWaiter->waitUntil(decision.renderStartUs);
         telemetry.renderWait = renderWait;
         telemetry.renderWaitFinalUs = renderWait.finalNowUs;
@@ -667,7 +671,7 @@ int VrrPacingWorker::run()
         // A deadline that was already in the past is not an OS wake delay.
         // This matters when a decoded frame arrives after its projected render
         // start: readiness/render telemetry owns that lateness instead.
-        telemetry.renderWaitOvershootUs = compositorPaced || renderWait.deadlineAlreadyElapsed ?
+        telemetry.renderWaitOvershootUs = m_Config.presentImmediately || compositorPaced || renderWait.deadlineAlreadyElapsed ?
             0 : positiveDifference(renderWait.finalNowUs,
                                    decision.renderStartUs);
         uint32_t midframeWindowStateFlags =
@@ -729,7 +733,7 @@ int VrrPacingWorker::run()
         presentRequest.decoderOutputUs = frame.decoderOutputUs();
         presentRequest.latchedPresentation = decision.latchedPresentation;
         presentRequest.collectDiagnostics = m_DeepTraceEnabled;
-        if (m_NativeScheduledPresentation) presentRequest.displayTargetUs = decision.targetUs;
+        if (m_NativeScheduledPresentation && !m_Config.presentImmediately) presentRequest.displayTargetUs = decision.targetUs;
 
         telemetry.preparationStartUs = LiGetMicroseconds();
         const VrrPrepareResult preparation = preparedAhead ?
@@ -871,7 +875,7 @@ int VrrPacingWorker::run()
             telemetry.targetSchedulerDelayValid = targetWait.schedulerDelayValid;
             telemetry.targetDeadlineAlreadyElapsed = targetWait.deadlineAlreadyElapsed;
         };
-        if (!m_NativeScheduledPresentation) {
+        if (!m_NativeScheduledPresentation && !m_Config.presentImmediately) {
             holdCadence(decision.targetUs);
         }
         else if (m_CompositorCadence == VrrCompositorCadence::GamescopeFifo &&
@@ -1099,7 +1103,7 @@ int VrrPacingWorker::run()
                     !feedback.gpuReadyCompletedBeforeWait);
             }
         }
-        if (m_NativeScheduledPresentation && !compositorPaced) {
+        if (m_NativeScheduledPresentation && !compositorPaced && !m_Config.presentImmediately) {
             // Submission and retirement are now owned by the native queue.
             // Hold only this worker's next dequeue until the logical deadline,
             // avoiding a speculative extra queue of future frames.
@@ -1234,7 +1238,7 @@ int VrrPacingWorker::run()
             sample.gpuReadinessLeadUs = decision.gpuReadinessLeadUs;
             const uint64_t readinessDeadlineUs =
                 decision.originalTargetUs;
-            sample.prepareLate = telemetry.preparationEndUs > readinessDeadlineUs;
+            sample.prepareLate = !m_Config.presentImmediately && telemetry.preparationEndUs > readinessDeadlineUs;
             sample.cadenceIntervals = m_TimingController->nativeCadenceIntervals();
             sample.cadenceHitches = m_TimingController->nativeCadenceHitches();
             sample.estimatedCadenceIntervals = m_TimingController->estimatedCadenceIntervals();
@@ -1671,7 +1675,7 @@ void VrrPacingWorker::publishReceiveDeadline(const PacedFrame& frame,
     // source slot plus the playout delay (the lateness the delay calibrator
     // sees, before cadence retiming). Later frames follow at the RTP rate from
     // this anchor. Without a timestamp slot there is nothing to protect.
-    if (!m_TimingController->timestampPlayoutActive() || !frame.timestampValid()) {
+    if (m_Config.presentImmediately || !m_TimingController->timestampPlayoutActive() || !frame.timestampValid()) {
         VrrReceiveDeadline::clear();
         VrrReceiveDeadline::clearPresentWindow();
         return;

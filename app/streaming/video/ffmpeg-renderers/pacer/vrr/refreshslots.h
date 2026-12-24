@@ -43,6 +43,7 @@ public:
         uint64_t windowUs = 60000000;
         uint64_t guardUs = 250;
         bool framePacing = true;
+        bool fullRefresh = false;
     };
 
     enum class Release : uint8_t {
@@ -230,6 +231,13 @@ public:
             if (sourceUs > m_LastShownSourceUs)
                 steps = std::max<uint64_t>(1, (sourceUs - m_LastShownSourceUs + period / 2) / period);
             if (m_ReleasePending && steps > 1) --steps;
+            // At full rate, a long/short pair can round to two slots plus
+            // one. Do not add empty slots for a gap already covered by
+            // delivery or queue drops. Real gaps advance earliestRefreshUs.
+            if (m_Config.fullRefresh && steps > 1 &&
+                    m_LastShownUs + steps * period > p.earliestRefreshUs + period / 4) {
+                steps = 1;
+            }
             const uint64_t cadence = m_LastShownUs + steps * period;
             p.holdUntilUs = m_LastShownUs + m_Config.guardUs;
             // The lead belongs to the sequence: a late frame that uses it up
@@ -241,7 +249,7 @@ public:
                 p.standingUs = p.refreshUs - p.earliestRefreshUs;
                 // One refresh of lead nobody needs: drop this frame and let
                 // its successor take this refresh.
-                if (p.standingUs + period / 4 >= period && canRelease(nowUs)) {
+                if (!m_ReleasePending && p.standingUs + period / 4 >= period && canRelease(nowUs)) {
                     p.release = Release::Lead;
                     p.replacementWaitUs = std::min<uint64_t>(p.standingUs + period / 4, 20000);
                 }

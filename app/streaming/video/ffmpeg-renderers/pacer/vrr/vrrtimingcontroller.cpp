@@ -426,6 +426,11 @@ VrrTimingParameters vrrTimingParametersForSession(
         parameters.playoutSmoothingReserveReleaseUsPerSecond = 0;
         parameters.playoutSmoothingResetSlewUs = 0;
     }
+    if (config.presentImmediately) {
+        parameters.playoutAdaptiveOnly = 3;
+        parameters.playoutQueueFrames = 1;
+        parameters.nativeFlipProtection = 0;
+    }
     if (fixedRefresh) {
         parameters.fixedRefreshSlots = nativeScheduledPresentation ? 2 :
             sessionConfig.smoothFrameTiming ? 1 : 3;
@@ -498,6 +503,7 @@ void VrrTimingController::configureRefreshSlots()
     refreshConfig.targetPerMillion = m_Parameters.playoutOnTimeTargetPerMillion;
     refreshConfig.windowUs = std::max<uint64_t>(m_Parameters.playoutReadinessWindowUs, 1000000);
     refreshConfig.framePacing = m_Parameters.fixedRefreshSlots == 1;
+    refreshConfig.fullRefresh = m_Config.streamRateHz >= m_Config.displayRefreshHz;
     m_RefreshSlots.configure(refreshConfig);
 }
 
@@ -783,6 +789,15 @@ uint64_t VrrTimingController::sourceMappingUs(const PacedFrame& frame) const
 VrrTimingDecision VrrTimingController::schedule(const PacedFrame& frame,
                                                  uint64_t nowUs, uint64_t previousDisplayUs)
 {
+    if (m_Parameters.presentImmediately()) {
+        // No RTP phase, reserve, or previous submission constrains this frame.
+        // Leave the capture clock and presentation feedback independent.
+        VrrTimingDecision decision{};
+        decision.frameNumber = uint64_t(frame.frameNumber());
+        decision.sourcePeriodUs = m_SourcePeriodUs;
+        decision.targetUs = decision.originalTargetUs = decision.renderStartUs = nowUs;
+        return decision;
+    }
     if (!m_Parameters.scheduledNearRefresh || !m_LastEnqueueUs ||
         previousDisplayUs < m_LastEnqueueUs || previousDisplayUs > nowUs ||
         nowUs - previousDisplayUs > 100000) previousDisplayUs = 0;
